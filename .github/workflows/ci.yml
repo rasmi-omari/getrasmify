@@ -15,9 +15,6 @@ jobs:
     strategy:
       matrix:
         node: [20, 22, 24]
-    defaults:
-      run:
-        working-directory: packages/js
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,8 +23,24 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
-      - run: npm run build
-      - run: npm test
+      - run: npm run build -w getrasmify
+      - run: npm test -w getrasmify
+
+  mcp:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run build --workspaces
+      - run: npm test -w getrasmify-mcp
 
   python:
     runs-on: ubuntu-latest
@@ -78,4 +91,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: pipx run openapi-spec-validator==0.7.2 openapi/v1.yaml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install --no-deps -r .github/openapi-requirements.txt
+      - run: openapi-spec-validator openapi/v1.yaml

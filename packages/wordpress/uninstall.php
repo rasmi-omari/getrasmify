@@ -9,6 +9,12 @@ $rasmify_cleanup = static function (): void {
         delete_option($option);
     }
     wp_unschedule_hook('rasmify_process_attachment');
+    if (function_exists('as_unschedule_all_actions')) {
+        as_unschedule_all_actions('rasmify_process_attachment_async');
+    }
+    foreach (['source', 'queued', 'done_webp', 'done_compress', 'done_clean', 'done_bg'] as $meta) {
+        delete_post_meta_by_key('_rasmify_' . $meta);
+    }
 };
 
 if (is_multisite()) {

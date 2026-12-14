@@ -1,4 +1,4 @@
-import type { ImageInput } from "./image.js";
+import type { ImageInput } from "./image.ts";
 
 export type Operation =
   | "convert"
@@ -32,6 +32,8 @@ export interface ProcessOptions extends RequestOptions {
   quality?: number;
   /** Background for `bg`: a hex colour or "transparent". The API defaults to white. */
   fill?: string;
+  /** Sent as `Idempotency-Key`, unchanged on every retry. Defaults to a new UUID per call. */
+  idempotencyKey?: string;
 }
 
 export interface ProcessedImage {

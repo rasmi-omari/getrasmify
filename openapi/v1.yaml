@@ -20,8 +20,10 @@ paths:
       operationId: processImage
       summary: Process one image
       description: |
-        Charged only on success. There is no idempotency key, so repeating a call whose reply was
-        lost may charge twice. Repeating after 429 or 503 is safe.
+        Charged only on success. Repeating after 429 or 503 is safe. Repeating a call whose reply
+        was lost may charge twice, with or without an Idempotency-Key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -54,6 +56,7 @@ paths:
                 bytes_saved: 385673
                 credits_charged: 0.5
                 credits_remaining: 41.5
+                charge_id: ch_5d41402abc4b2a76b9719d911017c592
                 compact: 1
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -142,6 +145,16 @@ paths:
                     items:
                       $ref: "#/components/schemas/Rate"
 components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: |
+        Names one operation. Use a new value per operation and the same value on every retry of it.
+        The official clients send a UUIDv4. The API accepts the header but does not deduplicate on
+        it yet.
+      schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[!-~]+$" }
+      example: 7f1d3c0a-5b1e-4f0e-9a55-2d0c6f3b8e41
   securitySchemes:
     apiKey:
       type: http
@@ -195,6 +208,7 @@ components:
         bytes_saved: { type: integer }
         credits_charged: { type: number }
         credits_remaining: { type: number }
+        charge_id: { type: string, description: Identifies the charge. Absent or empty when nothing was charged. }
         compact: { type: integer }
     CreditPack:
       type: object

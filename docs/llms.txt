@@ -1,0 +1,52 @@
+# GetRasmify
+
+> Image API over HTTPS with JSON bodies: convert, compress, resize, strip metadata, replace backgrounds, upscale. Official clients for JavaScript, Python, WordPress and MCP.
+
+Base URL: https://github.com/rasmi-omari/getrasmify/blob/main/
+
+- API root: `https://getrasmify.com/wp-json/getrasmify/v1/api/v1`
+- Auth: `Authorization: Bearer <key>`. Clients read the key from `RASMIFY_API_KEY`. Create one at https://getrasmify.com/account/api-keys/
+- Call it from a server. Browsers on other origins are refused.
+
+### Endpoints
+
+- `POST /process-image`: `op` and `image` are required. `image` is a base64 data URI (JPEG, PNG, WebP or GIF, up to 20 MB) or a public http(s) URL (up to 12 MB, no redirects). Optional: `quality` 1-100, `fill` (hex colour or `transparent`, for `bg`), `compact: 1` to leave `dataUrl` out of the reply. Multipart is not read.
+- `POST /verify-key`: checks a key and returns its balance.
+- `GET /user/plan-status`: plan and remaining credits.
+- `GET /pricing`: credit packs and cost per operation. No auth.
+
+The result is at `output_url`, a signed link that works for 7 days. Do not send `Authorization` to it.
+
+### Operations and credits
+
+`convert`, `png2jpg`, `jpg2png` 0. `compress`, `resize` 0.25. `clean` 0.35. `webp` 0.5. `bg`, `shadow` 2.5. `outfit`, `upscale` 5. `resize` takes no dimensions; it caps the long side at 2048 px.
+
+### Install
+
+- JavaScript (Node 20+, Deno, Workers): `npm install getrasmify`
+- Python 3.10+: `pip install getrasmify`
+- WordPress 6.4+: `rasmify-for-wordpress.zip` from https://github.com/rasmi-omari/getrasmify/releases
+- MCP: `{"mcpServers":{"getrasmify":{"command":"npx","args":["-y","getrasmify-mcp"],"env":{"RASMIFY_API_KEY":"your-key"}}}}`
+
+### Errors
+
+Body: `{"code": string, "message": string, "data": {"status": integer}}`
+
+- `400` bad input. `401` bad key. `402` not enough credits, with `data.required_credits` and `data.available_credits`. Do not retry these.
+- `429` more than 60 process calls in 60 seconds from one IP address. No `Retry-After`; wait 60 seconds.
+- `502` processing failed, not charged if the body is JSON. An HTML body means the outcome is unknown.
+- Retry `/process-image` only on `429` and `503`. After a timeout, `502` or `504` the call may already have been charged.
+- `Idempotency-Key` is accepted on `/process-image` but not deduplicated yet.
+
+## Reference
+
+- [OpenAPI 3.1](openapi/v1.yaml): full request and response schemas
+- [JavaScript client and CLI](packages/js/README.md)
+- [Python client](packages/python/README.md)
+- [WordPress plugin](packages/wordpress/README.md)
+- [MCP server](packages/mcp/README.md)
+
+## Optional
+
+- [Examples](examples): curl, Node batch, async Python
+- [Price list](https://getrasmify.com/developers/pricing/)

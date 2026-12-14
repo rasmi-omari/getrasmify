@@ -93,14 +93,19 @@ class RasmifyClient:
         *,
         quality: int | None = None,
         fill: str | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessedImage:
         """``image`` is raw bytes, a file path, or an http(s) URL the API can fetch.
 
         ``fill`` applies to ``op="bg"``: a hex colour or ``"transparent"``.
+
+        ``idempotency_key`` is sent as ``Idempotency-Key``, unchanged on every retry. It defaults
+        to a new UUID per call.
         """
         body = _process_body(op, quality, fill)
         body["image"] = _wire.encode_image(image)
-        return _wire.processed_image(self._call("POST", "/process-image", body, billable=True))
+        key = _wire.operation_key(idempotency_key)
+        return _wire.processed_image(self._call("POST", "/process-image", body, charge_key=key))
 
     def download(self, image: ProcessedImage) -> bytes:
         inline = _wire.inline_bytes(image.url)
@@ -124,14 +129,22 @@ class RasmifyClient:
         return _wire.pricing(self._call("GET", "/pricing"))
 
     def _call(
-        self, method: str, path: str, body: dict[str, Any] | None = None, *, billable: bool = False
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        charge_key: str | None = None,
     ) -> dict[str, Any]:
+        headers = self._config.headers
+        if charge_key is not None:
+            headers = {**headers, "Idempotency-Key": charge_key}
         response = self._send(
             method,
             self._config.base_url + path,
-            billable=billable,
+            billable=charge_key is not None,
             json=body,
-            headers=self._config.headers,
+            headers=headers,
         )
         return _wire.decode(response)
 
@@ -192,10 +205,12 @@ class AsyncRasmifyClient:
         *,
         quality: int | None = None,
         fill: str | None = None,
+        idempotency_key: str | None = None,
     ) -> ProcessedImage:
         body = _process_body(op, quality, fill)
         body["image"] = await asyncio.to_thread(_wire.encode_image, image)
-        reply = await self._call("POST", "/process-image", body, billable=True)
+        key = _wire.operation_key(idempotency_key)
+        reply = await self._call("POST", "/process-image", body, charge_key=key)
         return _wire.processed_image(reply)
 
     async def download(self, image: ProcessedImage) -> bytes:
@@ -220,14 +235,22 @@ class AsyncRasmifyClient:
         return _wire.pricing(await self._call("GET", "/pricing"))
 
     async def _call(
-        self, method: str, path: str, body: dict[str, Any] | None = None, *, billable: bool = False
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        charge_key: str | None = None,
     ) -> dict[str, Any]:
+        headers = self._config.headers
+        if charge_key is not None:
+            headers = {**headers, "Idempotency-Key": charge_key}
         response = await self._send(
             method,
             self._config.base_url + path,
-            billable=billable,
+            billable=charge_key is not None,
             json=body,
-            headers=self._config.headers,
+            headers=headers,
         )
         return _wire.decode(response)
 

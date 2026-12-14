@@ -1,9 +1,9 @@
 {
   "name": "getrasmify",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "JavaScript client and CLI for the GetRasmify image API",
   "license": "MIT",
-  "author": "Rasmi Al-Omari <noreply@rasmi-dev.com>",
+  "author": "Rasmi Al-Omari <github@rasmi-dev.com>",
   "homepage": "https://getrasmify.com/developers/",
   "repository": {
     "type": "git",

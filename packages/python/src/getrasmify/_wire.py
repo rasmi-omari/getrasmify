@@ -6,6 +6,7 @@ import base64
 import os
 import random
 import re
+import uuid
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -70,6 +71,15 @@ def encode_image(source: ImageSource) -> str:
     return f"data:{sniff(data)};base64,{base64.b64encode(data).decode('ascii')}"
 
 
+def operation_key(key: str | None) -> str:
+    key = str(uuid.uuid4()) if key is None else key
+    if not re.fullmatch(r"[\x21-\x7e]{1,255}", key):
+        raise ValueError(
+            "idempotency_key must be 1 to 255 printable ASCII characters without spaces"
+        )
+    return key
+
+
 def parse_retry_after(value: str | None, now: datetime | None = None) -> float | None:
     if value is None:
         return None
@@ -88,8 +98,9 @@ def parse_retry_after(value: str | None, now: datetime | None = None) -> float |
 def should_retry(status: int | None, *, billable: bool) -> bool:
     """``status`` is None when no response arrived.
 
-    A billable call may have been charged before its reply was lost, so it is repeated only
-    when the status says the server turned it away.
+    A billable call may have been charged before its reply was lost, and the API does not
+    deduplicate on Idempotency-Key yet. It is repeated only when the status says the server
+    turned it away.
     """
     if billable:
         return status in {429, 503}

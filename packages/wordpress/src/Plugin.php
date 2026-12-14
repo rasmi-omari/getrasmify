@@ -17,7 +17,9 @@ final class Plugin
     public function register(): void
     {
         $settings = new SettingsPage($this);
-        $media = new MediaActions($this);
+        $processor = new Processor($this);
+        $queue = new AsyncQueue($processor);
+        $media = new MediaActions($this, $processor, $queue);
 
         add_action('admin_menu', [$settings, 'addPage']);
         add_action('admin_post_rasmify_save', [$settings, 'save']);
@@ -27,7 +29,12 @@ final class Plugin
         add_filter('bulk_actions-upload', [$media, 'addBulkAction']);
         add_filter('handle_bulk_actions-upload', [$media, 'handleBulkAction'], 10, 3);
         add_action('admin_post_rasmify_process', [$media, 'handleRowAction']);
-        add_action(MediaActions::CRON_HOOK, [$media, 'processQueued'], 10, 2);
+        add_action(AsyncQueue::ACTION_HOOK, [$queue, 'run'], 10, 3);
+        add_action(AsyncQueue::CRON_HOOK, [$queue, 'runFromCron'], 10, 3);
+
+        if (defined('WP_CLI') && WP_CLI) {
+            \WP_CLI::add_command('rasmify', new CliCommand($this, $processor, $queue));
+        }
     }
 
     public function credentials(): Credentials

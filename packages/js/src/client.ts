@@ -7,9 +7,9 @@ import {
   RateLimitError,
   ServerError,
   TimeoutError,
-} from "./errors.js";
-import { decodeDataUri, encodeImage, type ImageInput } from "./image.js";
-import { parseRetryAfter, retryDelay, sleep } from "./retry.js";
+} from "./errors.ts";
+import { decodeDataUri, encodeImage, type ImageInput } from "./image.ts";
+import { parseRetryAfter, retryDelay, sleep } from "./retry.ts";
 import type {
   Account,
   BatchItem,
@@ -23,8 +23,8 @@ import type {
   Rate,
   RasmifyOptions,
   RequestOptions,
-} from "./types.js";
-import { VERSION } from "./version.js";
+} from "./types.ts";
+import { VERSION } from "./version.ts";
 
 const DEFAULT_BASE_URL = "https://getrasmify.com/wp-json/getrasmify/v1/api/v1";
 
@@ -34,6 +34,7 @@ interface Call extends RequestOptions {
   method: "GET" | "POST";
   path: string;
   body?: Json;
+  idempotencyKey?: string;
   retryable: (status: number | undefined) => boolean;
 }
 
@@ -43,8 +44,8 @@ interface RawResponse {
   bytes: Uint8Array;
 }
 
-// A lost reply to a process call may already have been charged, so only retry
-// statuses that mean the request was turned away before any work happened.
+// The API does not deduplicate on Idempotency-Key yet, and a lost reply may already
+// have been charged. Only statuses that mean "turned away before any work" are retried.
 const rejectedUnprocessed = (status: number | undefined) => status === 429 || status === 503;
 const safeToRepeat = (status: number | undefined) =>
   status === undefined || status === 429 || status >= 500;
@@ -66,11 +67,15 @@ export class Rasmify {
   }
 
   async process(image: ImageInput, options: ProcessOptions): Promise<ProcessedImage> {
-    const { signal, ...fields } = options;
+    const { signal, idempotencyKey = crypto.randomUUID(), ...fields } = options;
+    if (!/^[\x21-\x7e]{1,255}$/.test(idempotencyKey)) {
+      throw new TypeError("idempotencyKey must be 1 to 255 printable ASCII characters without spaces");
+    }
     const body = await this.#json({
       method: "POST",
       path: "/process-image",
       body: { ...fields, image: await encodeImage(image), compact: 1 },
+      idempotencyKey,
       retryable: rejectedUnprocessed,
       ...(signal && { signal }),
     });
@@ -184,6 +189,7 @@ export class Rasmify {
       Authorization: `Bearer ${this.#apiKey}`,
     };
     if (call.body) headers["Content-Type"] = "application/json";
+    if (call.idempotencyKey) headers["Idempotency-Key"] = call.idempotencyKey;
     const response = await this.#send(
       this.#baseUrl + call.path,
       {

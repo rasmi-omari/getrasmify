@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 define('ABSPATH', __DIR__ . '/wp-root/');
 define('MINUTE_IN_SECONDS', 60);
+define('DAY_IN_SECONDS', 86400);
 
 final class Site
 {
@@ -24,6 +25,12 @@ final class Site
     public static array $posts;
     /** @var list<array{int, string, array<mixed>}> */
     public static array $events;
+    /** @var list<array{int, string, array<mixed>, string}> */
+    public static array $actions;
+    /** @var array<string, object> */
+    public static array $commands = [];
+    /** @var list<string> */
+    public static array $output;
     /** @var list<string> */
     public static array $caps;
     public static bool $nonceValid;
@@ -34,7 +41,7 @@ final class Site
     {
         self::$salt = 'auth-key-one' . 'auth-salt-one';
         self::$options = self::$transients = self::$requests = self::$replies = [];
-        self::$posts = self::$events = [];
+        self::$posts = self::$events = self::$actions = self::$output = [];
         self::$caps = ['manage_options', 'upload_files', 'edit_post'];
         self::$nonceValid = true;
         self::$screen = 'upload';
@@ -72,6 +79,20 @@ final class WP_Error
     public function get_error_message(): string
     {
         return $this->message;
+    }
+}
+
+final class WP_CLI
+{
+    public static function add_command($name, $command) { Site::$commands[$name] = $command; }
+    public static function log($message) { Site::$output[] = $message; }
+    public static function success($message) { Site::$output[] = "Success: $message"; }
+    public static function warning($message) { Site::$output[] = "Warning: $message"; }
+    public static function error($message) { throw new Halted("exit 1: $message"); }
+    public static function confirm($question, $options = []) {
+        if (empty($options['yes'])) {
+            throw new Halted("asked: $question");
+        }
     }
 }
 
@@ -113,6 +134,9 @@ function wp_remote_retrieve_response_code($response) { return $response['respons
 function wp_remote_retrieve_body($response) { return $response['body'] ?? ''; }
 function wp_remote_retrieve_header($response, $header) { return $response['headers'][strtolower($header)] ?? ''; }
 function wp_parse_url($url) { return parse_url($url); }
+function wp_generate_uuid4() {
+    return vsprintf('%s%s-%s-4%.3s-8%.3s-%s%s%s', str_split(bin2hex(random_bytes(16)), 4));
+}
 function wp_json_encode($value) { return json_encode($value); }
 
 function current_user_can($cap, ...$args) { return in_array($cap, Site::$caps, true); }
@@ -156,7 +180,33 @@ function get_the_title($id) { return Site::$posts[$id]['post_title'] ?? ''; }
 function get_post_field($field, $id) { return Site::$posts[$id][$field] ?? ''; }
 function wp_get_post_parent_id($id) { return Site::$posts[$id]['post_parent'] ?? 0; }
 function get_post_meta($id, $key, $single) { return Site::$posts[$id]['meta'][$key] ?? ''; }
-function update_post_meta($id, $key, $value) { Site::$posts[$id]['meta'][$key] = stripslashes($value); return true; }
+function update_post_meta($id, $key, $value) { Site::$posts[$id]['meta'][$key] = wp_unslash($value); return true; }
+function delete_post_meta($id, $key) { unset(Site::$posts[$id]['meta'][$key]); return true; }
+function delete_post_meta_by_key($key) {
+    foreach (array_keys(Site::$posts) as $id) {
+        delete_post_meta($id, $key);
+    }
+}
+function get_posts($args) {
+    $matches = static function (array $query, array $meta) use (&$matches): bool {
+        if (isset($query['key'])) {
+            $value = $meta[$query['key']] ?? null;
+            return match ($query['compare']) {
+                'NOT EXISTS' => $value === null,
+                '<' => $value !== null && $value < $query['value'],
+            };
+        }
+        $any = ($query['relation'] ?? 'AND') === 'OR';
+        unset($query['relation']);
+        $results = array_map(static fn ($clause) => $matches($clause, $meta), $query);
+        return $any ? in_array(true, $results, true) : !in_array(false, $results, true);
+    };
+    $found = array_filter(Site::$posts, static fn ($post) =>
+        in_array($post['post_mime_type'], explode(',', $args['post_mime_type']), true)
+        && $matches($args['meta_query'], $post['meta'] ?? []));
+    ksort($found);
+    return array_slice(array_keys($found), 0, $args['posts_per_page'] === -1 ? null : $args['posts_per_page']);
+}
 function wp_upload_bits($name, $deprecated, $bits) {
     $file = Site::$uploads . '/' . $name;
     for ($n = 1; file_exists($file); $n++) {

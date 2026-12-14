@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -133,6 +134,52 @@ def test_503_resends_the_same_bytes(scripted: Scripted, naps: list[float]) -> No
     assert first.content == second.content
     assert sent_image(second) == WEBP
     assert 0.25 <= naps[0] <= 0.5
+
+
+def sent_keys(script: Script) -> list[str | None]:
+    return [request.headers.get("idempotency-key") for request in script.requests]
+
+
+def test_retries_repeat_the_generated_idempotency_key(
+    scripted: Scripted, naps: list[float]
+) -> None:
+    client, script = scripted(
+        httpx.Response(503, html="busy"), httpx.Response(429), httpx.Response(200, json=PROCESSED)
+    )
+    client.process(PNG, "webp")
+    first, *rest = sent_keys(script)
+    assert first is not None
+    assert uuid.UUID(first).version == 4
+    assert rest == [first, first]
+
+
+def test_callers_idempotency_key_is_sent_verbatim(scripted: Scripted, naps: list[float]) -> None:
+    client, script = scripted(httpx.Response(503, html="busy"), httpx.Response(200, json=PROCESSED))
+    client.process(PNG, "webp", idempotency_key="Order-1042/Shoe.PNG")
+    assert sent_keys(script) == ["Order-1042/Shoe.PNG"] * 2
+    assert "idempotency_key" not in json.loads(script.requests[1].content)
+
+
+def test_each_operation_gets_its_own_key_and_reads_get_none(scripted: Scripted) -> None:
+    client, script = scripted(
+        httpx.Response(200, json=PROCESSED),
+        httpx.Response(200, json=PROCESSED),
+        httpx.Response(200, json=PLAN),
+    )
+    client.process(PNG, "webp")
+    client.process(PNG, "webp")
+    client.account()
+    one, two, read = sent_keys(script)
+    assert one != two
+    assert read is None
+
+
+@pytest.mark.parametrize("key", ["", "a b", "a\r\nX-Other: 1", "مفتاح", "k" * 256])
+def test_unusable_idempotency_keys_are_refused(scripted: Scripted, key: str) -> None:
+    client, script = scripted()
+    with pytest.raises(ValueError, match="idempotency_key must be"):
+        client.process(PNG, "webp", idempotency_key=key)
+    assert script.requests == []
 
 
 @pytest.mark.parametrize("header", ["retry-after", "Retry-After", "RETRY-AFTER"])

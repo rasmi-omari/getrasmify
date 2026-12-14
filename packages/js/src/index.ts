@@ -1,4 +1,4 @@
-export { Rasmify } from "./client.js";
+export { Rasmify } from "./client.ts";
 export {
   AuthenticationError,
   ConnectionError,
@@ -8,7 +8,7 @@ export {
   RateLimitError,
   ServerError,
   TimeoutError,
-} from "./errors.js";
-export type { ImageInput } from "./image.js";
-export type * from "./types.js";
-export { VERSION } from "./version.js";
+} from "./errors.ts";
+export type { ImageInput } from "./image.ts";
+export type * from "./types.ts";
+export { VERSION } from "./version.ts";

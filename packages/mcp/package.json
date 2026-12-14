@@ -1,0 +1,44 @@
+{
+  "name": "getrasmify-mcp",
+  "version": "1.1.0",
+  "description": "MCP server for the GetRasmify image API",
+  "license": "MIT",
+  "author": "Rasmi Al-Omari <github@rasmi-dev.com>",
+  "homepage": "https://getrasmify.com/developers/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rasmi-omari/getrasmify.git",
+    "directory": "packages/mcp"
+  },
+  "keywords": [
+    "getrasmify",
+    "image",
+    "mcp",
+    "model-context-protocol"
+  ],
+  "type": "module",
+  "bin": {
+    "getrasmify-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc",
+    "test": "node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "getrasmify": "^1.1.0",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "getrasmify"
-version = "1.0.0"
+version = "1.1.0"
 description = "Python client for the GetRasmify image API"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Rasmi Al-Omari", email = "noreply@rasmi-dev.com" }]
+authors = [{ name = "Rasmi Al-Omari", email = "github@rasmi-dev.com" }]
 requires-python = ">=3.10"
 keywords = ["getrasmify", "image", "webp", "background-removal"]
 classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed"]

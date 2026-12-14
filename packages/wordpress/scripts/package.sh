@@ -11,7 +11,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
 mkdir "$stage/$slug"
-cp -R "$root/src" "$root/$slug.php" "$root/uninstall.php" "$root/LICENSE" "$stage/$slug/"
+cp -R "$root/src" "$root/$slug.php" "$root/uninstall.php" "$root/readme.txt" "$root/LICENSE" "$stage/$slug/"
 rm -f "$out"
 (cd "$stage" && zip -qrX "$out" "$slug")
 unzip -tq "$out"

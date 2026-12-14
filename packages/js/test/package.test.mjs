@@ -10,12 +10,20 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 test("the core uses web APIs only", () => {
-  for (const build of ["dist/esm", "dist/cjs"]) {
+  for (const build of ["src", "dist/esm", "dist/cjs"]) {
     for (const file of readdirSync(join(root, build))) {
       const source = readFileSync(join(root, build, file), "utf8");
       assert.doesNotMatch(source, /node:|require\("(?!\.)|\bBuffer\b|\bprocess\.(env|versions)/, `${build}/${file}`);
     }
   }
+});
+
+test("jsr.json publishes this version from source", () => {
+  const jsr = JSON.parse(readFileSync(join(root, "jsr.json"), "utf8"));
+  assert.equal(jsr.version, manifest.version);
+  assert.deepEqual(jsr.publish.include, ["src", "README.md", "LICENSE"]);
+  const index = readFileSync(join(root, jsr.exports), "utf8");
+  for (const [, path] of index.matchAll(/from "\.\/(.+)"/g)) assert.match(path, /\.ts$/);
 });
 
 test("the packed tarball works from import, require and the bin", () => {

@@ -38,7 +38,7 @@ final class ApiClientTest extends PluginTestCase
         ['url' => $url, 'args' => $args] = Site::$requests[0];
         self::assertSame(ApiClient::BASE_URL . '/process-image', $url);
         self::assertSame('Bearer ' . self::KEY, $args['headers']['Authorization']);
-        self::assertSame('rasmify-wp/1.0.0', $args['user-agent']);
+        self::assertSame('rasmify-wp/' . ApiClient::VERSION, $args['user-agent']);
         $sent = json_decode($args['body'], true);
         self::assertSame(self::png(), base64_decode(substr($sent['image'], strlen('data:image/png;base64,'))));
         self::assertSame(70, $sent['quality']);
@@ -77,6 +77,57 @@ final class ApiClientTest extends PluginTestCase
         Site::willReply(200, self::processed());
         $this->client()->process(self::webp(), 'image/webp', 'compress', 82);
         self::assertSame(Site::$requests[0], Site::$requests[1]);
+    }
+
+    /** @return list<?string> */
+    private static function sentKeys(): array
+    {
+        return array_map(static fn (array $r) => $r['args']['headers']['Idempotency-Key'] ?? null, Site::$requests);
+    }
+
+    public function testRetriesRepeatTheGeneratedIdempotencyKey(): void
+    {
+        Site::willReply(503, '');
+        Site::willReply(429, '', ['Retry-After' => '1']);
+        Site::willReply(200, self::processed());
+        $this->client()->process(self::png(), 'image/png', 'webp', 82);
+        $keys = self::sentKeys();
+        self::assertCount(3, $keys);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $keys[0]);
+        self::assertCount(1, array_unique($keys));
+    }
+
+    public function testACallersIdempotencyKeyIsSentVerbatim(): void
+    {
+        Site::willReply(503, '');
+        Site::willReply(200, self::processed());
+        $this->client()->process(self::png(), 'image/png', 'webp', 82, 'Order-1042/Shoe.PNG');
+        self::assertSame(['Order-1042/Shoe.PNG', 'Order-1042/Shoe.PNG'], self::sentKeys());
+    }
+
+    public function testEachOperationGetsItsOwnKeyAndKeyChecksGetNone(): void
+    {
+        Site::willReply(200, self::processed());
+        Site::willReply(200, self::processed());
+        Site::willReply(200, '{"ok":true}');
+        $this->client()->process(self::png(), 'image/png', 'webp', 82);
+        $this->client()->process(self::png(), 'image/png', 'webp', 82);
+        $this->client()->verifyKey();
+        [$one, $two, $check] = self::sentKeys();
+        self::assertNotSame($one, $two);
+        self::assertNull($check);
+    }
+
+    public function testUnusableIdempotencyKeysAreRefused(): void
+    {
+        foreach (['', 'a b', "a\r\nX-Other: 1", "a\n", 'مفتاح', str_repeat('k', 256)] as $key) {
+            try {
+                $this->client()->process(self::png(), 'image/png', 'webp', 82, $key);
+                self::fail('Accepted ' . json_encode($key));
+            } catch (InvalidArgumentException) {
+                self::assertSame([], Site::$requests);
+            }
+        }
     }
 
     /** @return iterable<string, array{string, array{int, int}}> */

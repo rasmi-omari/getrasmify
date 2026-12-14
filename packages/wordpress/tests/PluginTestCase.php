@@ -20,6 +20,13 @@ abstract class PluginTestCase extends TestCase
         rmdir(Site::$uploads);
     }
 
+    protected static function addImage(int $id, string $name, string $mime = 'image/png'): void
+    {
+        $file = Site::$uploads . '/' . $name;
+        file_put_contents($file, self::png());
+        Site::$posts[$id] = ['file' => $file, 'post_mime_type' => $mime, 'post_title' => $name, 'meta' => []];
+    }
+
     protected static function png(): string
     {
         return (string) file_get_contents(__DIR__ . '/fixtures/pixel.png');

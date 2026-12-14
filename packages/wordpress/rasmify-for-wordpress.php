@@ -3,7 +3,7 @@
  * Plugin Name:       Rasmify for WordPress
  * Plugin URI:        https://github.com/rasmi-omari/getrasmify
  * Description:       Convert, compress and clean Media Library images with your GetRasmify API key.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Rasmi Al-Omari

@@ -8,6 +8,10 @@ parameters:
         - uninstall.php
         - src
     bootstrapFiles:
-        - tests/phpstan-constants.php
+        - vendor/php-stubs/wp-cli-stubs/wp-cli-stubs.php
+        - tests/phpstan-bootstrap.php
+    scanFiles:
+        - tests/action-scheduler.php
     dynamicConstantNames:
         - RASMIFY_API_KEY
+        - WP_CLI

@@ -25,10 +25,13 @@ def test_process_retry_and_download(monkeypatch: pytest.MonkeyPatch) -> None:
 
     async def main() -> bytes:
         async with AsyncRasmifyClient("rsm_test_key", transport=script) as client:
-            return await client.download(await client.process(PNG, "webp"))
+            image = await client.process(PNG, "webp", idempotency_key="job-7")
+            return await client.download(image)
 
     assert asyncio.run(main()) == WEBP
     assert script.requests[0].content == script.requests[1].content
+    sent = [request.headers.get("idempotency-key") for request in script.requests]
+    assert sent == ["job-7", "job-7", None]
     assert "authorization" not in script.requests[2].headers
     assert len(naps) == 1
 

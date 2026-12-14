@@ -3,11 +3,12 @@
     "description": "WordPress plugin for the GetRasmify image API",
     "type": "wordpress-plugin",
     "license": "MIT",
-    "authors": [{ "name": "Rasmi Al-Omari", "email": "noreply@rasmi-dev.com" }],
+    "authors": [{ "name": "Rasmi Al-Omari", "email": "github@rasmi-dev.com" }],
     "require": {
         "php": ">=8.2"
     },
     "require-dev": {
+        "php-stubs/wp-cli-stubs": "^2.11",
         "phpunit/phpunit": "^11.5",
         "szepeviktor/phpstan-wordpress": "^2.0"
     },

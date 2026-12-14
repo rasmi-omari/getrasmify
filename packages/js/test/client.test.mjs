@@ -126,6 +126,50 @@ test("503 replays the identical binary upload", async (t) => {
   assert.ok(api.requests[1].body.length > webp.length);
 });
 
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const keysOf = (api) => api.requests.map((request) => request.headers["idempotency-key"]);
+
+test("retries repeat the same generated Idempotency-Key", async (t) => {
+  const api = await serve(
+    t,
+    html(503, "busy"),
+    json(429, { code: "gr_rate" }, { "retry-after": "0" }),
+    json(200, processed),
+  );
+  await client(api.url).process(png, { op: "webp" });
+  const keys = keysOf(api);
+  assert.equal(keys.length, 3);
+  assert.match(keys[0], UUID_V4);
+  assert.equal(new Set(keys).size, 1);
+});
+
+test("a caller's Idempotency-Key is sent verbatim and stays out of the body", async (t) => {
+  const api = await serve(t, html(503, "busy"), json(200, processed));
+  await client(api.url).process(png, { op: "webp", idempotencyKey: "Order-1042/Shoe.PNG" });
+  assert.deepEqual(keysOf(api), ["Order-1042/Shoe.PNG", "Order-1042/Shoe.PNG"]);
+  assert.ok(!("idempotencyKey" in JSON.parse(api.requests[1].body)));
+});
+
+test("separate operations get separate keys, and reads get none", async (t) => {
+  const api = await serve(t, json(200, processed));
+  const rasmify = client(api.url);
+  const items = [{ image: png, op: "webp" }, { image: png, op: "webp" }, { image: png, op: "webp", idempotencyKey: "c" }];
+  await rasmify.processMany(items, { concurrency: 1 });
+  await rasmify.account();
+  const keys = keysOf(api);
+  assert.equal(new Set(keys.slice(0, 3)).size, 3);
+  assert.equal(keys[2], "c");
+  assert.equal(keys[3], undefined);
+});
+
+test("an Idempotency-Key that cannot be a header value is refused", async (t) => {
+  const api = await serve(t, json(200, processed));
+  for (const idempotencyKey of ["", "a b", "a\r\nX-Other: 1", "مفتاح", "k".repeat(256)]) {
+    await assert.rejects(client(api.url).process(png, { op: "webp", idempotencyKey }), /idempotencyKey must be/);
+  }
+  assert.equal(api.requests.length, 0);
+});
+
 test("429 waits for Retry-After in seconds", async (t) => {
   const api = await serve(t, json(429, { code: "gr_rate" }, { "RETRY-AFTER": "1" }), json(200, processed));
   const started = performance.now();

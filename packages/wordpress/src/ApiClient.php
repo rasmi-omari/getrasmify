@@ -12,7 +12,7 @@ defined('ABSPATH') || exit;
  */
 final class ApiClient
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.1.0';
     public const BASE_URL = 'https://getrasmify.com/wp-json/getrasmify/v1/api/v1';
     public const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
@@ -33,15 +33,23 @@ final class ApiClient
         $this->baseUrl = rtrim(self::secureUrl($baseUrl), '/');
     }
 
-    /** @return Processed */
-    public function process(string $bytes, string $mime, string $op, int $quality): array
+    /**
+     * $idempotencyKey is sent unchanged on every retry. It defaults to a new UUID per call.
+     *
+     * @return Processed
+     */
+    public function process(string $bytes, string $mime, string $op, int $quality, ?string $idempotencyKey = null): array
     {
+        $idempotencyKey ??= wp_generate_uuid4();
+        if (preg_match('/^[\x21-\x7e]{1,255}$/D', $idempotencyKey) !== 1) {
+            throw new \InvalidArgumentException('An idempotency key must be 1 to 255 printable ASCII characters without spaces.');
+        }
         $reply = $this->call('/process-image', [
             'op' => $op,
             'quality' => $quality,
             'compact' => 1,
             'image' => 'data:' . $mime . ';base64,' . base64_encode($bytes),
-        ], true);
+        ], $idempotencyKey);
 
         return [
             'url' => (string) ($reply['output_url'] ?? ''),
@@ -77,10 +85,12 @@ final class ApiClient
     }
 
     /**
+     * Calls that cost credits pass an idempotency key.
+     *
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    private function call(string $path, array $payload, bool $billable = false): array
+    private function call(string $path, array $payload, ?string $idempotencyKey = null): array
     {
         $args = [
             'method' => 'POST',
@@ -93,8 +103,11 @@ final class ApiClient
             ],
             'body' => (string) wp_json_encode((object) $payload),
         ];
+        if ($idempotencyKey !== null) {
+            $args['headers']['Idempotency-Key'] = $idempotencyKey;
+        }
 
-        $response = $this->send($this->baseUrl . $path, $args, $billable);
+        $response = $this->send($this->baseUrl . $path, $args, $idempotencyKey !== null);
         $body = json_decode($response['body'], true);
         $body = is_array($body) ? $body : null;
 
@@ -158,7 +171,8 @@ final class ApiClient
         if ($status === 429 || $status === 503) {
             return true;
         }
-        // A lost or broken reply to a billable call may already have been charged.
+        // A lost or broken reply to a billable call may already have been charged,
+        // and the API does not deduplicate on Idempotency-Key yet.
         return !$billable && ($status === 0 || $status >= 500);
     }
 

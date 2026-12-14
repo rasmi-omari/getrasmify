@@ -51,6 +51,26 @@ jobs:
       - run: npm ci
       - run: npm publish --provenance --access public
 
+  mcp:
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: test "v$(node -p "require('./packages/mcp/package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm run build -w getrasmify
+      - run: npm publish -w getrasmify-mcp --provenance --access public
+
   pypi:
     needs: test
     if: vars.ENABLE_REGISTRY_PUBLISH == 'true'

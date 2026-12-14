@@ -2,18 +2,25 @@
 
 declare(strict_types=1);
 
+use Rasmify\WordPress\AsyncQueue;
 use Rasmify\WordPress\MediaActions;
 use Rasmify\WordPress\Plugin;
+use Rasmify\WordPress\Processor;
 use Rasmify\WordPress\SettingsPage;
 
 final class AdminTest extends PluginTestCase
 {
     private Plugin $plugin;
+    private AsyncQueue $queue;
+    private MediaActions $media;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->plugin = new Plugin();
+        $processor = new Processor($this->plugin);
+        $this->queue = new AsyncQueue($processor);
+        $this->media = new MediaActions($this->plugin, $processor, $this->queue);
         $file = Site::$uploads . '/حذاء رياضي.png';
         file_put_contents($file, self::png());
         Site::$posts[12] = [
@@ -69,7 +76,7 @@ final class AdminTest extends PluginTestCase
         Site::willReply(200, self::processed());
         Site::willReply(200, self::webp());
         $_GET = ['attachment' => '12'];
-        self::halt([new MediaActions($this->plugin), 'handleRowAction']);
+        self::halt([$this->media, 'handleRowAction']);
 
         $new = Site::$posts[13];
         self::assertSame('حذاء رياضي.webp', basename($new['file']));
@@ -82,12 +89,11 @@ final class AdminTest extends PluginTestCase
     public function testRowActionChecksNonceAndCapability(): void
     {
         $_GET = ['attachment' => '12'];
-        $media = new MediaActions($this->plugin);
         Site::$nonceValid = false;
-        self::assertSame('bad nonce: rasmify_process_12', self::halt([$media, 'handleRowAction']));
+        self::assertSame('bad nonce: rasmify_process_12', self::halt([$this->media, 'handleRowAction']));
         Site::$nonceValid = true;
         Site::$caps = ['upload_files'];
-        self::assertStringStartsWith('wp_die', self::halt([$media, 'handleRowAction']));
+        self::assertStringStartsWith('wp_die', self::halt([$this->media, 'handleRowAction']));
         self::assertSame([], Site::$requests);
     }
 
@@ -96,7 +102,7 @@ final class AdminTest extends PluginTestCase
         $this->plugin->credentials()->save(self::KEY);
         Site::willReply(200, self::processed());
         Site::willReply(200, '<?php echo 1;');
-        (new MediaActions($this->plugin))->processQueued(12, 1);
+        $this->queue->runFromCron(12, 1, 'job-12');
         self::assertCount(1, Site::$posts);
         self::assertStringContainsString('not an image', Site::$options['rasmify_last_error']);
     }
@@ -104,9 +110,8 @@ final class AdminTest extends PluginTestCase
     public function testNoticeAppearsOn402AndClearsAfterASuccess(): void
     {
         $this->plugin->credentials()->save(self::KEY);
-        $media = new MediaActions($this->plugin);
         Site::willReply(402, self::failure(402, 'gr_credits', 'Payment Required'));
-        $media->processQueued(12, 1);
+        $this->queue->runFromCron(12, 1, 'job-12');
 
         self::assertStringContainsString('href="' . Plugin::TOP_UP_URL . '"', $this->notices());
         Site::$screen = 'dashboard';
@@ -115,33 +120,18 @@ final class AdminTest extends PluginTestCase
 
         Site::willReply(200, self::processed());
         Site::willReply(200, self::webp());
-        $media->processQueued(12, 1);
+        $this->queue->runFromCron(12, 1, 'job-12');
         self::assertSame('', $this->notices());
     }
 
     public function testBulkActionQueuesOnlyEditableFiles(): void
     {
-        $media = new MediaActions($this->plugin);
-        self::assertSame('back', $media->handleBulkAction('back', 'delete', [12]));
+        self::assertSame('back', $this->media->handleBulkAction('back', 'delete', [12]));
         self::assertSame([], Site::$events);
-        $media->handleBulkAction('back', 'rasmify', ['12', '0']);
-        self::assertSame([[12, 1]], array_column(Site::$events, 2));
-    }
-
-    public function testRateLimitedJobsAreRequeuedAFixedNumberOfTimes(): void
-    {
-        $this->plugin->credentials()->save(self::KEY);
-        $media = new MediaActions($this->plugin);
-        Site::willReply(429, '', ['Retry-After' => '120']);
-        $media->processQueued(12, 1);
-        [$when, $hook, $args] = Site::$events[0];
-        self::assertSame([MediaActions::CRON_HOOK, [12, 2]], [$hook, $args]);
-        self::assertGreaterThanOrEqual(time() + 119, $when);
-
-        Site::willReply(429, '');
-        $media->processQueued(12, 5);
-        self::assertCount(1, Site::$events);
-        self::assertStringStartsWith('#12:', Site::$options['rasmify_last_error']);
+        $this->media->handleBulkAction('back', 'rasmify', ['12', '0']);
+        [[$id, $attempt, $key]] = array_column(Site::$events, 2);
+        self::assertSame([12, 1], [$id, $attempt]);
+        self::assertSame(36, strlen($key));
     }
 
     public function testAFailedDownloadIsNotProcessedAgain(): void
@@ -149,7 +139,7 @@ final class AdminTest extends PluginTestCase
         $this->plugin->credentials()->save(self::KEY);
         Site::willReply(200, self::processed());
         Site::willReply(429, '', ['Retry-After' => '3600']);
-        (new MediaActions($this->plugin))->processQueued(12, 1);
+        $this->queue->runFromCron(12, 1, 'job-12');
         self::assertSame([], Site::$events);
         self::assertStringContainsString(self::DOWNLOAD, Site::$options['rasmify_last_error']);
     }

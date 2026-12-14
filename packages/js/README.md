@@ -4,6 +4,7 @@ JavaScript client and CLI for the [GetRasmify](https://getrasmify.com) image API
 
 ```sh
 npm install getrasmify
+deno add jsr:@rasmi-omari/getrasmify    # TypeScript source, same API
 ```
 
 ```js
@@ -32,5 +33,7 @@ Exit codes: `0` success, `1` API or network failure, `2` missing key or bad argu
 ## Retries
 
 `429` and `503` are retried up to `maxRetries` times (default 3), following `Retry-After` when it is a minute or less. `process` does not retry timeouts or other `5xx` responses, because the lost request may already have been charged. Reads and downloads retry those too.
+
+Every `process` call sends an `Idempotency-Key` header: a new UUID, or the `idempotencyKey` you pass. Retries repeat it unchanged. The API does not deduplicate on it yet, so do not rely on it to make your own repeated calls free.
 
 Errors extend `RasmifyError` and carry `status`, `code` and `requestId`. Status codes are listed in the [main README](https://github.com/rasmi-omari/getrasmify#errors).

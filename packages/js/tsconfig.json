@@ -5,6 +5,7 @@
     "types": [],
     "module": "ES2022",
     "moduleResolution": "bundler",
+    "rewriteRelativeImportExtensions": true,
     "rootDir": "src",
     "outDir": "dist/esm",
     "declaration": true,

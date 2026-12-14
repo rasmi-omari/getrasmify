@@ -1,6 +1,6 @@
 # GetRasmify clients
 
-JavaScript, Python and WordPress clients for the [GetRasmify](https://getrasmify.com) image API.
+JavaScript, Python, WordPress and MCP clients for the [GetRasmify](https://getrasmify.com) image API.
 Convert, compress, strip metadata, remove backgrounds and upscale.
 
 You need an API key. Sign in at [getrasmify.com/account/api-keys](https://getrasmify.com/account/api-keys/), create one, and copy it. It is shown once. Put it in `RASMIFY_API_KEY`. Each operation costs credits; see the [price list](https://getrasmify.com/developers/pricing/).
@@ -46,7 +46,19 @@ WordPress 6.4+, PHP 8.2+. Download `rasmify-for-wordpress.zip` from [Releases](h
 define('RASMIFY_API_KEY', 'your-key');
 ```
 
-Run it on one file from the Media Library list, or on many with the bulk action. Results are saved as new files.
+Run it on one file from the Media Library list, on many with the bulk action, or on the whole library with `wp rasmify process`. Results are saved as new files. [Details](packages/wordpress)
+
+## MCP
+
+A stdio server with two tools, `process_image` and `get_account`. [Details](packages/mcp)
+
+```json
+{
+  "mcpServers": {
+    "getrasmify": { "command": "npx", "args": ["-y", "getrasmify-mcp"], "env": { "RASMIFY_API_KEY": "your-key" } }
+  }
+}
+```
 
 ## Errors
 
@@ -58,6 +70,10 @@ Run it on one file from the Media Library list, or on many with the bulk action.
 | `422` | Handled like `400`. The API does not send it today | No |
 | `429` | Over 60 process calls a minute from one IP address | Yes |
 
-A process call that times out or ends in `502` or `504` is not retried, because it may already have been charged. The full contract is in [`openapi/v1.yaml`](openapi/v1.yaml).
+A process call that times out or ends in `502` or `504` is not retried, because it may already have been charged.
+
+Every process call carries an `Idempotency-Key`, and retries repeat it unchanged. Pass your own with `idempotencyKey` in JavaScript or `idempotency_key` in Python. The API does not deduplicate on it yet, so a call you repeat yourself is charged again.
+
+The full contract is in [`openapi/v1.yaml`](openapi/v1.yaml).
 
 MIT licensed. Report security issues as described in [SECURITY.md](SECURITY.md).
