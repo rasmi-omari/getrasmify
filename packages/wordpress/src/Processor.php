@@ -16,6 +16,9 @@ final class Processor
     public const SOURCE_META = '_rasmify_source';
     public const QUEUED_META = '_rasmify_queued';
 
+    // After this long without a result, a queued image may be queued again.
+    public const QUEUE_LOCK = 15 * MINUTE_IN_SECONDS;
+
     private const EXTENSIONS = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
 
     public function __construct(private readonly Plugin $plugin)
@@ -86,7 +89,14 @@ final class Processor
         }
 
         require_once ABSPATH . 'wp-admin/includes/image.php';
-        wp_update_attachment_metadata($id, wp_generate_attachment_metadata($id, $upload['file']));
+        try {
+            wp_update_attachment_metadata($id, wp_generate_attachment_metadata($id, $upload['file']));
+        } catch (\Throwable $e) {
+            // The image is paid for and saved. Failing here would get it processed and charged again.
+            /* translators: 1: attachment ID, 2: error message */
+            $message = __('#%1$d was saved without thumbnails: %2$s', 'rasmify-for-wordpress');
+            update_option('rasmify_last_error', sprintf($message, $id, $e->getMessage()), false);
+        }
         $alt = get_post_meta($sourceId, '_wp_attachment_image_alt', true);
         if (is_string($alt) && $alt !== '') {
             update_post_meta($id, '_wp_attachment_image_alt', wp_slash($alt));
@@ -94,9 +104,14 @@ final class Processor
         return $id;
     }
 
+    public function isDone(int $id): bool
+    {
+        return get_post_meta($id, self::DONE_META . $this->plugin->settings()['op'], true) !== '';
+    }
+
     /**
      * Images the configured operation has not been run on. Leaves out files this plugin
-     * created and anything queued within the last day.
+     * created and anything still inside QUEUE_LOCK.
      *
      * @return list<int>
      */
@@ -118,7 +133,7 @@ final class Processor
                 [
                     'relation' => 'OR',
                     ['key' => self::QUEUED_META, 'compare' => 'NOT EXISTS'],
-                    ['key' => self::QUEUED_META, 'compare' => '<', 'value' => time() - DAY_IN_SECONDS, 'type' => 'NUMERIC'],
+                    ['key' => self::QUEUED_META, 'compare' => '<', 'value' => time() - self::QUEUE_LOCK, 'type' => 'NUMERIC'],
                 ],
             ],
         ]);
@@ -135,7 +150,11 @@ final class Processor
         if (!is_string($path) || !is_readable($path) || !in_array($type, self::INPUT_TYPES, true)) {
             throw new \RuntimeException(__('That file is missing or is not a JPEG, PNG, WebP or GIF image.', 'rasmify-for-wordpress'));
         }
-        if (filesize($path) > ApiClient::MAX_IMAGE_BYTES) {
+        $size = (int) filesize($path);
+        if ($size === 0) {
+            throw new \RuntimeException(__('That file is empty.', 'rasmify-for-wordpress'));
+        }
+        if ($size > ApiClient::MAX_IMAGE_BYTES) {
             throw new \RuntimeException(__('That image is larger than the 20 MB API limit.', 'rasmify-for-wordpress'));
         }
         return [$path, $type];

@@ -141,6 +141,42 @@ final class CliCommandTest extends PluginTestCase
         self::assertSame($first, $second);
     }
 
+    public function testABusyApiStopsTheRunAfterFiveAttempts(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            Site::willReply(429, '');
+        }
+        self::assertSame('exit 1: Stopped after 0 of 2 images.', $this->exitMessage(['12', '14']));
+        self::assertSame([60, 60, 60, 60], $this->waits);
+        self::assertSame('GetRasmify is busy. Attempt 5 of 5 in 60 seconds.', Site::$output[3]);
+    }
+
+    public function testALongRetryAfterIsNotWaitedOut(): void
+    {
+        Site::willReply(429, '', ['Retry-After' => '3600']);
+        self::assertSame('exit 1: Stopped after 0 of 2 images.', $this->exitMessage(['12', '14']));
+        self::assertSame([], $this->waits);
+        self::assertStringContainsString('3600 seconds', Site::$output[0]);
+    }
+
+    public function testQueueingTwiceIsNotAFailure(): void
+    {
+        $this->command->process(['12'], ['queue' => true]);
+        $this->command->process(['12', '14'], ['queue' => true]);
+        $this->command->process([], ['queue' => true, 'yes' => true]);
+        self::assertSame([12, 14], array_column(array_column(Site::$events, 2), 0));
+        self::assertSame(
+            ['Already queued: 1.', 'Success: 1 image queued.', 'Success: Nothing to process.'],
+            array_slice(Site::$output, -3)
+        );
+    }
+
+    public function testAnImageThatCannotBeScheduledIsAFailure(): void
+    {
+        Site::$cronAccepts = false;
+        self::assertSame('exit 1: 0 images queued. 1 failed.', $this->exitMessage(['12'], ['queue' => true]));
+    }
+
     public function testQueueHandsImagesToTheBackground(): void
     {
         $this->command->process(['12', '14'], ['queue' => true]);

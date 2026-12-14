@@ -9,6 +9,7 @@ defined('ABSPATH') || exit;
 final class CliCommand
 {
     private const MAX_ATTEMPTS = 5;
+    private const LONGEST_WAIT = 5 * MINUTE_IN_SECONDS;
 
     private readonly \Closure $sleep;
 
@@ -96,11 +97,15 @@ final class CliCommand
     /** @param list<int> $ids */
     private function enqueue(array $ids): void
     {
-        $queued = count(array_filter($ids, $this->queue->push(...)));
+        $new = array_filter($ids, static fn (int $id): bool => !AsyncQueue::isQueued($id));
+        $queued = count(array_filter($new, $this->queue->push(...)));
         if (!AsyncQueue::available()) {
             \WP_CLI::warning(AsyncQueue::fallbackNotice());
         }
-        self::finish($queued, count($ids) - $queued, 'queued');
+        if (count($new) < count($ids)) {
+            \WP_CLI::log(sprintf('Already queued: %d.', count($ids) - count($new)));
+        }
+        self::finish($queued, count($new) - $queued, 'queued');
     }
 
     /** @param list<int> $ids */
@@ -114,7 +119,8 @@ final class CliCommand
                 \WP_CLI::log(sprintf('#%d -> #%d %s', $id, $new, basename((string) get_attached_file($new))));
             } catch (\RuntimeException $e) {
                 \WP_CLI::warning(sprintf('#%d: %s', $id, $e->getMessage()));
-                if ($e instanceof ApiException && in_array($e->status, [401, 402], true)) {
+                // The next image would meet the same rejected key, empty balance or busy API.
+                if ($e instanceof ApiException && (in_array($e->status, [401, 402], true) || $e->canBeRequeued())) {
                     \WP_CLI::error(sprintf('Stopped after %d of %d images.', $done, count($ids)));
                 }
             }
@@ -133,7 +139,11 @@ final class CliCommand
                     throw $e;
                 }
                 $wait = max(MINUTE_IN_SECONDS, $e->retryAfter ?? 0);
-                \WP_CLI::log(sprintf('GetRasmify is busy. Trying again in %d seconds.', $wait));
+                if ($wait > self::LONGEST_WAIT) {
+                    \WP_CLI::log(sprintf('GetRasmify asked for a wait of %d seconds. Run this again later or use --queue.', $wait));
+                    throw $e;
+                }
+                \WP_CLI::log(sprintf('GetRasmify is busy. Attempt %d of %d in %d seconds.', $attempt + 1, self::MAX_ATTEMPTS, $wait));
                 ($this->sleep)($wait);
             }
         }

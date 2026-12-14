@@ -16,7 +16,9 @@ Pick one operation under Settings > Rasmify: convert to WebP, compress to JPEG, 
 
 Results are saved as new files. Originals are never changed, and posts keep pointing at the original.
 
-Bulk jobs run in the background. They use Action Scheduler when WooCommerce or another plugin provides it, and WP-Cron otherwise.
+Quality is a number from 1 to 100 and starts at 82. Higher values keep more detail and make larger files.
+
+Bulk jobs run in the background. They use Action Scheduler when WooCommerce or another plugin provides it, and WP-Cron otherwise. WP-Cron depends on site traffic, so large batches take longer.
 
 You need a GetRasmify account. Each operation costs credits; see the [price list](https://getrasmify.com/developers/pricing/).
 
@@ -30,7 +32,11 @@ You need a GetRasmify account. Each operation costs credits; see the [price list
 
 = How do I process an existing library? =
 
-`wp rasmify process --dry-run` lists the images. `wp rasmify process --queue` hands them to the background queue after asking. Images the operation has already been run on are skipped.
+`wp rasmify process --dry-run` lists the images. `wp rasmify process --queue` hands them to the background queue after asking. Images the operation has already been run on are skipped. Add `--limit=500` to work in parts, or pass attachment IDs to pick the images yourself.
+
+= What if a background job stalls? =
+
+An image is not queued twice while its job is waiting. After 15 minutes without a result it can be queued again. The last error is shown under Settings > Rasmify.
 
 = How is the API key stored? =
 
@@ -52,6 +58,8 @@ GetRasmify [terms](https://getrasmify.com/terms/) and [privacy policy](https://g
 * New: `wp rasmify process` runs the chosen operation on many images from the command line.
 * New: bulk jobs use Action Scheduler when WooCommerce or another plugin provides it.
 * Retries now carry the same idempotency key.
+* An image that is already queued is not queued again. A stalled job can be queued again after 15 minutes.
+* A thumbnail error no longer discards an image that was already processed.
 
 = 1.0.0 =
 * First release.

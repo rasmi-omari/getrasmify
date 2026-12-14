@@ -31,11 +31,22 @@ final class AsyncQueue
             : __('Action Scheduler is not active, so WP-Cron will run them. Large batches take longer that way.', 'rasmify-for-wordpress');
     }
 
+    public static function isQueued(int $id): bool
+    {
+        return (int) get_post_meta($id, Processor::QUEUED_META, true) >= time() - Processor::QUEUE_LOCK;
+    }
+
+    /** False when the image is already queued or the job could not be scheduled. */
     public function push(int $id): bool
     {
+        if (self::isQueued($id)) {
+            return false;
+        }
+        // Set before scheduling, because an async job can finish before this request does.
+        update_post_meta($id, Processor::QUEUED_META, time());
         $queued = $this->schedule(0, [$id, 1, wp_generate_uuid4()]);
-        if ($queued) {
-            update_post_meta($id, Processor::QUEUED_META, time());
+        if (!$queued) {
+            delete_post_meta($id, Processor::QUEUED_META);
         }
         return $queued;
     }
@@ -47,13 +58,19 @@ final class AsyncQueue
      */
     public function run(int $id, int $attempt, string $idempotencyKey): void
     {
+        // A long queue can outlive the lock and leave two jobs for one image. The first to finish clears the lock.
+        if ($this->processor->isDone($id) && get_post_meta($id, Processor::QUEUED_META, true) === '') {
+            return;
+        }
         try {
             $this->processor->process($id, $idempotencyKey);
         } catch (\RuntimeException $e) {
             if ($e instanceof ApiException && $e->canBeRequeued() && $attempt < self::MAX_ATTEMPTS) {
                 $delay = max(MINUTE_IN_SECONDS, $e->retryAfter ?? 0);
-                $this->schedule($delay, [$id, $attempt + 1, $idempotencyKey]);
-                return;
+                if ($this->schedule($delay, [$id, $attempt + 1, $idempotencyKey])) {
+                    update_post_meta($id, Processor::QUEUED_META, time() + $delay);
+                    return;
+                }
             }
             update_option('rasmify_last_error', sprintf('#%d: %s', $id, $e->getMessage()), false);
             delete_post_meta($id, Processor::QUEUED_META);

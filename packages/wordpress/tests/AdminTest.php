@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Rasmify\WordPress\ApiClient;
 use Rasmify\WordPress\AsyncQueue;
 use Rasmify\WordPress\MediaActions;
 use Rasmify\WordPress\Plugin;
@@ -84,6 +85,35 @@ final class AdminTest extends PluginTestCase
         self::assertSame(['image/webp', 9, 3], [$new['post_mime_type'], $new['post_parent'], $new['post_author']]);
         self::assertSame('Red shoe', $new['meta']['_wp_attachment_image_alt']);
         self::assertSame(self::png(), file_get_contents(Site::$posts[12]['file']));
+    }
+
+    public function testAThumbnailErrorKeepsThePaidResult(): void
+    {
+        $this->plugin->credentials()->save(self::KEY);
+        Site::willReply(200, self::processed());
+        Site::willReply(200, self::webp());
+        Site::$thumbnailError = new Error('Imagick ran out of memory');
+        $this->queue->runFromCron(12, 1, 'job-12');
+
+        self::assertSame(9, Site::$posts[13]['post_parent']);
+        self::assertSame(13, Site::$posts[12]['meta']['_rasmify_done_webp']);
+        self::assertSame(
+            '#13 was saved without thumbnails: Imagick ran out of memory',
+            Site::$options['rasmify_last_error']
+        );
+    }
+
+    public function testEmptyAndOversizedFilesAreNeverSent(): void
+    {
+        $this->plugin->credentials()->save(self::KEY);
+        $file = Site::$posts[12]['file'];
+        foreach ([0 => 'empty', ApiClient::MAX_IMAGE_BYTES + 1 => '20 MB'] as $size => $message) {
+            ftruncate(fopen($file, 'c'), $size);
+            clearstatcache();
+            $this->queue->runFromCron(12, 1, 'job-12');
+            self::assertStringContainsString($message, Site::$options['rasmify_last_error']);
+        }
+        self::assertSame([], Site::$requests);
     }
 
     public function testRowActionChecksNonceAndCapability(): void

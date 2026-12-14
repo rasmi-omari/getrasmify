@@ -34,6 +34,8 @@ final class Site
     /** @var list<string> */
     public static array $caps;
     public static bool $nonceValid;
+    public static bool $cronAccepts;
+    public static ?Throwable $thumbnailError;
     public static string $screen;
     public static string $uploads;
 
@@ -43,7 +45,8 @@ final class Site
         self::$options = self::$transients = self::$requests = self::$replies = [];
         self::$posts = self::$events = self::$actions = self::$output = [];
         self::$caps = ['manage_options', 'upload_files', 'edit_post'];
-        self::$nonceValid = true;
+        self::$nonceValid = self::$cronAccepts = true;
+        self::$thumbnailError = null;
         self::$screen = 'upload';
         self::$uploads = sys_get_temp_dir() . '/rasmify-' . bin2hex(random_bytes(6));
         mkdir(self::$uploads);
@@ -168,7 +171,12 @@ function number_format_i18n($number, $decimals = 0) { return number_format($numb
 function wp_unslash($value) { return is_string($value) ? stripslashes($value) : $value; }
 function wp_slash($value) { return addslashes($value); }
 
-function wp_schedule_single_event($when, $hook, $args = []) { Site::$events[] = [$when, $hook, $args]; return true; }
+function wp_schedule_single_event($when, $hook, $args = []) {
+    if (Site::$cronAccepts) {
+        Site::$events[] = [$when, $hook, $args];
+    }
+    return Site::$cronAccepts;
+}
 function wp_unschedule_hook($hook) {
     Site::$events = array_values(array_filter(Site::$events, static fn ($event) => $event[1] !== $hook));
 }
@@ -220,5 +228,5 @@ function wp_insert_attachment($post, $file, $parent = 0, $wp_error = false) {
     Site::$posts[$id] = $post + ['file' => $file, 'meta' => []];
     return $id;
 }
-function wp_generate_attachment_metadata($id, $file) { return []; }
+function wp_generate_attachment_metadata($id, $file) { return Site::$thumbnailError === null ? [] : throw Site::$thumbnailError; }
 function wp_update_attachment_metadata($id, $data) { return true; }

@@ -58,12 +58,76 @@ final class AsyncQueueTest extends PluginTestCase
         self::assertStringStartsWith('#12:', Site::$options['rasmify_last_error']);
     }
 
-    public function testAQueuedImageIsNotPendingUntilADayHasPassed(): void
+    private static function ageLock(int $seconds): void
+    {
+        Site::$posts[12]['meta'][Processor::QUEUED_META] = (string) (time() - $seconds);
+    }
+
+    public function testAQueuedImageIsNotQueuedTwiceUntilTheLockExpires(): void
+    {
+        self::assertTrue($this->queue->push(12));
+        self::assertFalse($this->queue->push(12));
+        self::ageLock(Processor::QUEUE_LOCK - 5);
+        self::assertFalse($this->queue->push(12));
+        self::assertSame([], $this->processor->pending());
+        self::assertCount(1, Site::$events);
+
+        self::ageLock(Processor::QUEUE_LOCK + 5);
+        self::assertSame([12], $this->processor->pending());
+        self::assertTrue($this->queue->push(12));
+        self::assertCount(2, Site::$events);
+    }
+
+    public function testAJobThatCannotBeScheduledLeavesNoLock(): void
+    {
+        Site::$cronAccepts = false;
+        self::assertFalse($this->queue->push(12));
+        self::assertArrayNotHasKey(Processor::QUEUED_META, Site::$posts[12]['meta']);
+        self::assertSame([12], $this->processor->pending());
+    }
+
+    public function testASecondJobForAFinishedImageIsNotCharged(): void
     {
         $this->queue->push(12);
-        self::assertSame([], $this->processor->pending());
-        Site::$posts[12]['meta'][Processor::QUEUED_META] = time() - DAY_IN_SECONDS - 1;
-        self::assertSame([12], $this->processor->pending());
+        self::ageLock(Processor::QUEUE_LOCK + 5);
+        $this->queue->push(12);
+        Site::willReply(200, self::processed());
+        Site::willReply(200, self::webp());
+        foreach (Site::$events as [, , $args]) {
+            $this->queue->runFromCron(...$args);
+        }
+        self::assertCount(2, Site::$requests);
+        self::assertCount(2, Site::$posts);
+    }
+
+    public function testAFinishedImageCanBeQueuedAgainOnPurpose(): void
+    {
+        foreach ([1, 2] as $round) {
+            self::assertTrue($this->queue->push(12));
+            Site::willReply(200, self::processed());
+            Site::willReply(200, self::webp());
+            $this->queue->runFromCron(...Site::$events[$round - 1][2]);
+        }
+        self::assertCount(4, Site::$requests);
+    }
+
+    public function testTheLockCoversTheWaitBeforeARetry(): void
+    {
+        $this->queue->push(12);
+        Site::willReply(429, '', ['Retry-After' => '3600']);
+        $this->queue->runFromCron(...Site::$events[0][2]);
+        self::assertGreaterThanOrEqual(time() + 3599, Site::$posts[12]['meta'][Processor::QUEUED_META]);
+        self::assertFalse($this->queue->push(12));
+    }
+
+    public function testARetryThatCannotBeScheduledIsReported(): void
+    {
+        $this->queue->push(12);
+        Site::$cronAccepts = false;
+        Site::willReply(429, '');
+        $this->queue->runFromCron(...Site::$events[0][2]);
+        self::assertStringStartsWith('#12:', Site::$options['rasmify_last_error']);
+        self::assertFalse(AsyncQueue::isQueued(12));
     }
 
     #[RunInSeparateProcess]
