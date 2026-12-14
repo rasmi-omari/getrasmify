@@ -1,0 +1,57 @@
+{
+  "name": "getrasmify",
+  "version": "1.0.0",
+  "description": "JavaScript client and CLI for the GetRasmify image API",
+  "license": "MIT",
+  "author": "Rasmi Al-Omari <noreply@rasmi-dev.com>",
+  "homepage": "https://getrasmify.com/developers/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rasmi-omari/getrasmify.git",
+    "directory": "packages/js"
+  },
+  "keywords": [
+    "getrasmify",
+    "image",
+    "webp",
+    "background-removal",
+    "compress"
+  ],
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "rasmify": "bin/rasmify.mjs"
+  },
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node -e \"fs.writeFileSync('dist/cjs/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\"",
+    "test": "node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

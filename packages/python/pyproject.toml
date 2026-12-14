@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "getrasmify"
+version = "1.0.0"
+description = "Python client for the GetRasmify image API"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Rasmi Al-Omari", email = "noreply@rasmi-dev.com" }]
+requires-python = ">=3.10"
+keywords = ["getrasmify", "image", "webp", "background-removal"]
+classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed"]
+dependencies = ["httpx[http2]>=0.27"]
+
+[project.urls]
+Homepage = "https://getrasmify.com/developers/"
+Source = "https://github.com/rasmi-omari/getrasmify"
+
+[dependency-groups]
+dev = ["mypy>=1.11", "pytest>=8", "ruff>=0.6"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "PT", "RUF", "SIM", "UP", "W"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error"]

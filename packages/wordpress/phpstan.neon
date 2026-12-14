@@ -1,0 +1,13 @@
+includes:
+    - vendor/szepeviktor/phpstan-wordpress/extension.neon
+
+parameters:
+    level: 6
+    paths:
+        - rasmify-for-wordpress.php
+        - uninstall.php
+        - src
+    bootstrapFiles:
+        - tests/phpstan-constants.php
+    dynamicConstantNames:
+        - RASMIFY_API_KEY

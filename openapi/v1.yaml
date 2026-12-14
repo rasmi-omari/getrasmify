@@ -1,0 +1,297 @@
+openapi: 3.1.0
+info:
+  title: GetRasmify API
+  version: 1.0.0
+  description: |
+    Image conversion, compression, metadata removal and background removal.
+
+    Create an API key at https://getrasmify.com/account/api-keys/ and send it as a bearer token.
+    Responses carry no rate-limit headers. Use the `cf-ray` response header when reporting a problem.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://getrasmify.com/wp-json/getrasmify/v1/api/v1
+security:
+  - apiKey: []
+paths:
+  /process-image:
+    post:
+      operationId: processImage
+      summary: Process one image
+      description: |
+        Charged only on success. There is no idempotency key, so repeating a call whose reply was
+        lost may charge twice. Repeating after 429 or 503 is safe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcessRequest"
+            example:
+              op: webp
+              quality: 82
+              compact: 1
+              image: data:image/png;base64,iVBORw0KGgo...
+      responses:
+        "200":
+          description: Image processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessResult"
+              example:
+                ok: true
+                status: success
+                output_url: https://getrasmify.com/?gr_dl=1&u=7&f=gr-a1b2c3.webp&t=5f2c
+                url: https://getrasmify.com/?gr_dl=1&u=7&f=gr-a1b2c3.webp&t=5f2c
+                dataUrl: ""
+                file: gr-a1b2c3.webp
+                op: webp
+                format: webp
+                bytes_before: 482113
+                bytes_after: 96440
+                bytes_saved: 385673
+                credits_charged: 0.5
+                credits_remaining: 41.5
+                compact: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/InsufficientCredits"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/ProcessingFailed"
+  /verify-key:
+    post:
+      operationId: verifyKey
+      summary: Check a key and read its balance
+      responses:
+        "200":
+          description: The key is valid
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, status, plan, credits_remaining, packs]
+                properties:
+                  ok: { type: boolean }
+                  status: { type: string, const: valid }
+                  plan: { type: string }
+                  credits_remaining: { type: number }
+                  packs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CreditPack"
+                  pricing:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Rate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /user/plan-status:
+    get:
+      operationId: getPlanStatus
+      summary: Plan and remaining credits
+      responses:
+        "200":
+          description: Current plan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, plan, credits_remaining, credit_limit, can_optimize]
+                properties:
+                  ok: { type: boolean }
+                  status: { type: string }
+                  plan: { type: string }
+                  plan_raw: { type: string }
+                  credits_remaining: { type: number }
+                  credit_limit: { type: number }
+                  credits_used: { type: number }
+                  can_optimize: { type: boolean }
+                  synced_at: { type: integer, description: Unix time }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /pricing:
+    get:
+      operationId: getPricing
+      summary: Credit packs and cost per operation
+      security: []
+      responses:
+        "200":
+          description: Price list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currency, packs, rates]
+                properties:
+                  currency: { type: string, examples: [USD] }
+                  packs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CreditPack"
+                  rates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Rate"
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+  schemas:
+    ProcessRequest:
+      type: object
+      required: [op, image]
+      properties:
+        op:
+          type: string
+          description: |
+            Credits: convert, png2jpg, jpg2png 0; compress, resize 0.25; clean 0.35; webp 0.5;
+            bg, shadow 2.5; outfit, upscale 5. compress, resize and webp scale the long side down
+            to 2048 px. compress and resize return JPEG.
+          enum: [convert, png2jpg, jpg2png, compress, resize, clean, webp, bg, shadow, outfit, upscale]
+        image:
+          type: string
+          description: |
+            A base64 data URI of a JPEG, PNG, WebP or GIF up to 20 MB, or an http(s) URL of an image
+            up to 12 MB. URLs must be public and must not redirect. Multipart uploads are not read.
+        quality: { type: integer, minimum: 1, maximum: 100, default: 82 }
+        fill:
+          type: string
+          description: Background for `bg`. A hex colour, or `transparent`.
+          default: "#FFFFFF"
+        compact:
+          type: integer
+          enum: [0, 1]
+          default: 0
+          description: 1 leaves dataUrl empty. The free convert operations ignore it.
+    ProcessResult:
+      type: object
+      required: [ok, output_url, op, format, credits_charged, credits_remaining]
+      properties:
+        ok: { type: boolean }
+        status: { type: string }
+        output_url:
+          type: string
+          description: Signed link, valid for 7 days. Needs no Authorization header.
+        url: { type: string }
+        dataUrl: { type: string }
+        file: { type: string }
+        op: { type: string }
+        format: { type: string }
+        bytes: { type: integer, description: Output size. Free convert operations only. }
+        width: { type: integer, description: Free convert operations only. }
+        height: { type: integer, description: Free convert operations only. }
+        bytes_before: { type: integer }
+        bytes_after: { type: integer }
+        bytes_saved: { type: integer }
+        credits_charged: { type: number }
+        credits_remaining: { type: number }
+        compact: { type: integer }
+    CreditPack:
+      type: object
+      required: [id, label, credits, price]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        credits: { type: integer }
+        price: { type: number }
+        monthly: { type: boolean }
+    Rate:
+      type: object
+      required: [op, cost]
+      properties:
+        op: { type: string, description: Display name }
+        cost: { type: number }
+        note: { type: string }
+    Error:
+      type: object
+      required: [code, message, data]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        data:
+          type: object
+          required: [status]
+          properties:
+            status: { type: integer }
+            required_credits: { type: number }
+            available_credits: { type: number }
+            op: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid JSON, unsupported operation, or an unreadable image
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: gr_api
+            message: Unsupported or spoofed image type
+            data: { status: 400 }
+    Unauthorized:
+      description: Missing, unknown or revoked key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: gr_api
+            message: Invalid API key
+            data: { status: 401 }
+    InsufficientCredits:
+      description: Not enough credits. Nothing was processed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: gr_credits
+            message: Payment Required - need 2.50 credits for op "bg", available 0.35.
+            data: { status: 402, required_credits: 2.5, available_credits: 0.35, op: bg }
+    Unprocessable:
+      description: Reserved. These endpoints currently report bad input as 400.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: gr_api
+            message: Image could not be processed
+            data: { status: 422 }
+    RateLimited:
+      description: More than 60 calls in 60 seconds from one IP address
+      headers:
+        Retry-After:
+          description: Not sent by the API itself. A proxy in front of it may add one.
+          schema: { type: string }
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: gr_rate
+            message: Too many requests. Please wait and try again.
+            data: { status: 429 }
+    ProcessingFailed:
+      description: |
+        Processing failed and nothing was charged. The proxy can also answer 502 with an HTML page,
+        in which case the outcome is unknown.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            code: gr_api
+            message: Could not decode source image
+            data: { status: 502, op: webp, charged: 0 }
+        text/html:
+          schema: { type: string }
